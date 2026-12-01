@@ -8,12 +8,14 @@ import java.awt.GridLayout;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import javax.swing.BorderFactory;
+import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JRadioButton;
 import javax.swing.JSlider;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
@@ -21,9 +23,10 @@ import javax.swing.UIManager;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
 /**
- * Interfaz para elegir una imagen y aplicarle un filtro ideal pasa bajas.
+ * Interfaz para elegir una imagen y aplicarle un filtro ideal pasa bajas
+ * o pasa altas.
  *
- *   [Abrir imagen…]
+ *   [Abrir imagen…]  (o) Pasa bajas  ( ) Pasa altas
  *   Original          | Espectro |F|
  *   Espectro x filtro | Resultado (FFT inversa)
  *   Radio de corte: ------o------ D₀ = 40
@@ -41,20 +44,31 @@ public class VentanaFFT extends JFrame {
     private final JButton botonAbrir = new JButton("Abrir imagen…");
     private final JSlider sliderRadio = new JSlider(1, 256, 40);
     private final JLabel etiquetaRadio = new JLabel("D₀ = 40");
+    private final JRadioButton opcionPasaBajas = new JRadioButton("Pasa bajas", true);
+    private final JRadioButton opcionPasaAltas = new JRadioButton("Pasa altas");
 
     private Gestor gestor;              // datos de la imagen actual
     private boolean trabajando = false; // hay una FFT en curso
     private boolean pendiente = false;  // el usuario movió el radio mientras se calculaba
 
     public VentanaFFT() {
-        super("Filtro ideal pasa bajas");
+        super("Filtros ideales pasa bajas y pasa altas");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setLayout(new BorderLayout());
 
-        // arriba: solo el botón para abrir
+        // arriba: botón para abrir y tipo de filtro
         JPanel arriba = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 6));
         botonAbrir.addActionListener(e -> elegirImagen());
         arriba.add(botonAbrir);
+
+        ButtonGroup grupo = new ButtonGroup(); // solo una opción a la vez
+        grupo.add(opcionPasaBajas);
+        grupo.add(opcionPasaAltas);
+        opcionPasaBajas.addActionListener(e -> aplicarFiltro());
+        opcionPasaAltas.addActionListener(e -> aplicarFiltro());
+        arriba.add(new JLabel("   Filtro:"));
+        arriba.add(opcionPasaBajas);
+        arriba.add(opcionPasaAltas);
         add(arriba, BorderLayout.NORTH);
 
         // centro: las cuatro imágenes en una cuadrícula de 2x2
@@ -151,6 +165,7 @@ public class VentanaFFT extends JFrame {
         }
         pendiente = false;
         int radio = sliderRadio.getValue();
+        boolean pasaBajas = opcionPasaBajas.isSelected();
 
         empezarCalculo();
         new SwingWorker<BufferedImage[], Void>() {
@@ -158,7 +173,12 @@ public class VentanaFFT extends JFrame {
             protected BufferedImage[] doInBackground() {
                 gestor.restaurarFrecuencias(); // empezar siempre de la FFT sin filtrar
                 Dimension dim = new Dimension(gestor.getWidth(), gestor.getHeight());
-                gestor.aplicarFiltro(Filtros.crearFiltroIdealPasaBajas(radio, dim));
+                // pasa bajas: H = 1 dentro del círculo de radio D0, 0 fuera
+                // pasa altas: lo contrario (H = 1 - pasa bajas)
+                NumeroComplejo[][] filtro = pasaBajas
+                        ? Filtros.crearFiltroIdealPasaBajas(radio, dim)
+                        : Filtros.crearFiltroIdealPasaAltas(radio, dim);
+                gestor.aplicarFiltro(filtro);
                 BufferedImage espectroFiltrado = gestor.getFrequencyDomainImage(true, true);
                 BufferedImage resultado = gestor.obtenerImagenDominioEspacial();
                 return new BufferedImage[]{espectroFiltrado, resultado};
